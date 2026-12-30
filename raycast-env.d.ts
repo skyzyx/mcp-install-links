@@ -16,7 +16,7 @@ declare namespace Preferences {
   /** Preferences accessible in the `generate` command */
   export type Generate = ExtensionPreferences & {
   /** Default Output - Choose which generated output is selected when reviewing results. Press Return to copy the selected output. */
-  "defaultOutput": "vscode" | "kiro" | "claude" | "codex" | "kiroBadge"
+  "defaultOutput": "vscode" | "kiro" | "kiroBadge" | "claude" | "codex"
 }
 }
 
