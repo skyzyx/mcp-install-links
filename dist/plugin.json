@@ -1,0 +1,9 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "mcp-install-links",
+  "description": "Generate install links where supported and setup commands otherwise for Claude Code, Kiro, VS Code/Copilot, and OpenAI Codex MCP servers.",
+  "author": {
+    "name": "skyzyx"
+  },
+  "license": "MIT"
+}
