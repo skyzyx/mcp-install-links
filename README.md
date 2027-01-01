@@ -1,6 +1,6 @@
 # Raycast Extension: MCP Install Links
 
-Generate MCP server install links and setup commands from a server command or HTTP URL. Review each result, then copy it or open supported install links directly.
+Generate MCP server install links and setup commands from a server command, HTTP URL, or JSON server configuration. Review each result, then copy it or open supported install links directly.
 
 ## Supported outputs
 
@@ -10,12 +10,22 @@ Generate MCP server install links and setup commands from a server command or HT
 * Claude Code setup command
 * OpenAI Codex CLI setup command
 
-Both local `stdio` servers and remote HTTP/HTTPS servers are supported. Environment variables can be provided for local servers. For remote HTTP servers, environment variables are not used.
+Both local `stdio` servers and remote HTTP/HTTPS servers are supported. Paste a launch command or URL, or provide a JSON object with `type` set to `stdio` or `http`. HTTP JSON can include `oauth.clientId`; it is passed through to supported client outputs. Environment variables can be provided for local servers. For remote HTTP servers, environment variables are not used.
 
 ## Use the extension
 
 1. Open Raycast and search for **Generate MCP Install Links**.
-2. Enter a local server launch command, such as `npx -y @modelcontextprotocol/server-postgres`, or enter an HTTP/HTTPS server URL.
+2. Enter a local server launch command, an HTTP/HTTPS server URL, or a JSON server configuration. For example:
+
+   ```json
+   {
+     "type": "http",
+     "url": "https://mcp.kagi.com/mcp",
+     "oauth": {
+       "clientId": "393794653092071821"
+     }
+   }
+   ```
 3. Optionally provide a server name. If omitted, the extension infers one from the command or URL.
 4. For local servers, optionally add environment variables as `KEY=value`, one per line. You can also include environment assignments at the beginning of the launch command.
 5. Choose the Claude Code scope: **User**, **Project**, or **Local**.

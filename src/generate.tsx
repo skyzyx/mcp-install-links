@@ -140,8 +140,8 @@ export default function Command() {
       <Form.TextArea
         id="command"
         title="MCP Server"
-        placeholder="npx -y @modelcontextprotocol/server-postgres   or   https://mcp.example.com/mcp"
-        info="Enter a local (stdio) launch command or one HTTP/HTTPS URL. Generates install links where supported and setup commands otherwise: Claude Code, Kiro, VS Code/GitHub Copilot, and OpenAI Codex."
+        placeholder={'npx -y @modelcontextprotocol/server-postgres   or   https://mcp.example.com/mcp   or   { "type": "http", "url": "https://mcp.example.com/mcp" }'}
+        info="Enter a local launch command, HTTP/HTTPS URL, or JSON server configuration (HTTP or stdio). OAuth clientId values in HTTP JSON are included in supported client outputs."
         value={input}
         onChange={setInput}
         autoFocus

@@ -1,6 +1,6 @@
 export type McpConfig =
   | { command: string; args?: string[]; env?: Record<string, string>; disabled: boolean; autoApprove: string[] }
-  | { url: string; disabled: boolean; autoApprove: string[] };
+  | { url: string; oauth?: { clientId: string }; disabled: boolean; autoApprove: string[] };
 
 export interface ParsedServer {
   kind: "stdio" | "http";
@@ -9,6 +9,7 @@ export interface ParsedServer {
   args: string[];
   env: Record<string, string>;
   url?: string;
+  oauthClientId?: string;
 }
 
 /** Minimal POSIX-like tokenizer: handles single/double quotes and backslash escapes. */
@@ -93,7 +94,8 @@ function nameFromCommand(command: string, args: string[]): string {
 
 export function parseServer(input: string, nameOverride?: string): ParsedServer | { error: string } {
   const text = input.trim();
-  if (!text) return { error: "Enter an MCP server command or URL." };
+  if (!text) return { error: "Enter an MCP server command, URL, or JSON server configuration." };
+  if (text.startsWith("{")) return parseJsonServer(text, nameOverride);
   let tokens: string[];
   try {
     tokens = tokenize(text);
@@ -129,6 +131,59 @@ export function parseServer(input: string, nameOverride?: string): ParsedServer 
   return { kind: "stdio", name: nameOverride?.trim() || nameFromCommand(command, args), command, args, env };
 }
 
+function parseJsonServer(text: string, nameOverride?: string): ParsedServer | { error: string } {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return { error: "Enter a valid JSON server configuration." };
+  }
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return { error: "JSON must be a server configuration object." };
+  }
+
+  const config = value as Record<string, unknown>;
+  if (config.type === "http") {
+    if (typeof config.url !== "string") return { error: 'HTTP JSON configuration requires a string "url".' };
+    if (config.oauth !== undefined && (!config.oauth || typeof config.oauth !== "object" || Array.isArray(config.oauth))) {
+      return { error: 'The "oauth" field must be an object.' };
+    }
+    const oauth = config.oauth as Record<string, unknown> | undefined;
+    if (oauth?.clientId !== undefined && (typeof oauth.clientId !== "string" || !oauth.clientId.trim())) {
+      return { error: 'The OAuth "clientId" must be a non-empty string.' };
+    }
+    const name = nameOverride?.trim() || (typeof config.name === "string" ? config.name.trim() : "");
+    const parsed = parseServer(config.url, name || undefined);
+    if ("error" in parsed) return parsed;
+    if (oauth?.clientId) parsed.oauthClientId = oauth.clientId;
+    return parsed;
+  }
+
+  if (config.type === "stdio") {
+    if (typeof config.command !== "string" || !config.command.trim()) {
+      return { error: 'stdio JSON configuration requires a non-empty string "command".' };
+    }
+    if (config.args !== undefined && (!Array.isArray(config.args) || !config.args.every((arg) => typeof arg === "string"))) {
+      return { error: 'The stdio "args" field must be an array of strings.' };
+    }
+    if (config.env !== undefined && (!config.env || typeof config.env !== "object" || Array.isArray(config.env) || !Object.values(config.env).every((item) => typeof item === "string"))) {
+      return { error: 'The stdio "env" field must be an object with string values.' };
+    }
+    const args = (config.args as string[] | undefined) ?? [];
+    const env = (config.env as Record<string, string> | undefined) ?? {};
+    const name = nameOverride?.trim() || (typeof config.name === "string" ? config.name.trim() : "");
+    return {
+      kind: "stdio",
+      name: name || nameFromCommand(config.command, args),
+      command: config.command,
+      args,
+      env,
+    };
+  }
+
+  return { error: 'JSON server configuration must set "type" to "http" or "stdio".' };
+}
+
 function shQuote(s: string): string {
   if (s !== "" && /^[A-Za-z0-9_@%+=:,./-]+$/.test(s)) return s;
   return `'${s.replace(/'/g, `'\\''`)}'`;
@@ -138,6 +193,9 @@ export type ClaudeScope = "local" | "project" | "user";
 
 export function claudeCommand(server: ParsedServer, scope: ClaudeScope = "user"): string {
   if (server.kind === "http") {
+    if (server.oauthClientId) {
+      return `claude mcp add ${shQuote(server.name)} ${shQuote(server.url!)} --transport http --client-id ${shQuote(server.oauthClientId)} --scope ${scope}`;
+    }
     return `claude mcp add --transport http --scope ${scope} ${shQuote(server.name)} ${shQuote(server.url!)}`;
   }
   const envFlags = Object.entries(server.env).map(([k, v]) => `--env ${shQuote(`${k}=${v}`)}`);
@@ -145,7 +203,14 @@ export function claudeCommand(server: ParsedServer, scope: ClaudeScope = "user")
 }
 
 export function kiroConfig(server: ParsedServer): McpConfig {
-  if (server.kind === "http") return { url: server.url!, disabled: false, autoApprove: [] };
+  if (server.kind === "http") {
+    return {
+      url: server.url!,
+      ...(server.oauthClientId ? { oauth: { clientId: server.oauthClientId } } : {}),
+      disabled: false,
+      autoApprove: [],
+    };
+  }
   const cfg: McpConfig = { command: server.command!, args: server.args, disabled: false, autoApprove: [] };
   if (Object.keys(server.env).length) cfg.env = server.env;
   return cfg;
@@ -184,7 +249,12 @@ export function parseEnvLines(text: string): ParsedEnvLines {
 export function vscodeInstallLink(server: ParsedServer): string {
   const config =
     server.kind === "http"
-      ? { name: server.name, type: "http", url: server.url! }
+      ? {
+          name: server.name,
+          type: "http",
+          url: server.url!,
+          ...(server.oauthClientId ? { oauth: { clientId: server.oauthClientId } } : {}),
+        }
       : {
           name: server.name,
           type: "stdio",
@@ -199,7 +269,8 @@ export function vscodeInstallLink(server: ParsedServer): string {
 /** Build the OpenAI Codex CLI command for one stdio or HTTP server. */
 export function codexCommand(server: ParsedServer): string {
   if (server.kind === "http") {
-    return `codex mcp add ${shQuote(server.name)} --url ${shQuote(server.url!)}`;
+    const oauthFlag = server.oauthClientId ? ` --oauth-client-id ${shQuote(server.oauthClientId)}` : "";
+    return `codex mcp add ${shQuote(server.name)} --url ${shQuote(server.url!)}${oauthFlag}`;
   }
   const envFlags = Object.entries(server.env).map(([key, value]) => `--env ${shQuote(`${key}=${value}`)}`);
   const launcher = [shQuote(server.command!), ...server.args.map(shQuote)].join(" ");

@@ -18,7 +18,7 @@ test("tokenize handles quoted and escaped arguments", () => {
 });
 
 test("parseServer reports empty and malformed commands", () => {
-  assert.deepEqual(parseServer("  "), { error: "Enter an MCP server command or URL." });
+  assert.deepEqual(parseServer("  "), { error: "Enter an MCP server command, URL, or JSON server configuration." });
   assert.deepEqual(parseServer("API_KEY=value"), { error: "No command found after environment variables." });
   assert.deepEqual(parseServer("node 'unfinished"), { error: "Unclosed quote in command." });
 });
@@ -36,6 +36,70 @@ test("parseServer accepts valid HTTP URLs and rejects malformed or unsupported U
   });
   assert.deepEqual(parseServer("ftp://mcp.example.com"), {
     error: "Only HTTP and HTTPS server URLs are supported. Enter a command for a local server.",
+  });
+});
+
+test("parseServer accepts HTTP JSON with OAuth client ID and generates client-specific outputs", () => {
+  const parsed = parseServer(`{
+    "type": "http",
+    "url": "https://mcp.kagi.com/mcp",
+    "oauth": { "clientId": "393794653092071821" }
+  }`);
+  assert.deepEqual(parsed, {
+    kind: "http",
+    name: "kagi",
+    args: [],
+    env: {},
+    url: "https://mcp.kagi.com/mcp",
+    oauthClientId: "393794653092071821",
+  });
+  assert.ok("kind" in parsed);
+  if (!("kind" in parsed)) return;
+
+  assert.equal(
+    claudeCommand(parsed, "user"),
+    "claude mcp add kagi https://mcp.kagi.com/mcp --transport http --client-id 393794653092071821 --scope user",
+  );
+  assert.equal(
+    codexCommand(parsed),
+    "codex mcp add kagi --url https://mcp.kagi.com/mcp --oauth-client-id 393794653092071821",
+  );
+  assert.deepEqual(kiroConfig(parsed), {
+    url: "https://mcp.kagi.com/mcp",
+    oauth: { clientId: "393794653092071821" },
+    disabled: false,
+    autoApprove: [],
+  });
+
+  const deepLink = new URL(vscodeInstallLink(parsed)).searchParams.get("url");
+  assert.ok(deepLink?.startsWith("vscode:mcp/install?"));
+  assert.deepEqual(JSON.parse(decodeURIComponent(deepLink!.split("?")[1]!)), {
+    name: "kagi",
+    type: "http",
+    url: "https://mcp.kagi.com/mcp",
+    oauth: { clientId: "393794653092071821" },
+  });
+});
+
+test("parseServer validates HTTP JSON configuration fields", () => {
+  assert.deepEqual(parseServer('{"type":"http","url":12}'), {
+    error: 'HTTP JSON configuration requires a string "url".',
+  });
+  assert.deepEqual(parseServer('{"type":"http","url":"https://mcp.example.com","oauth":{"clientId":" "}}'), {
+    error: 'The OAuth "clientId" must be a non-empty string.',
+  });
+  assert.deepEqual(parseServer('{"type":"other"}'), {
+    error: 'JSON server configuration must set "type" to "http" or "stdio".',
+  });
+});
+
+test("parseServer accepts stdio JSON configuration", () => {
+  assert.deepEqual(parseServer('{"type":"stdio","command":"npx","args":["-y","@scope/server-demo"],"env":{"TOKEN":"abc"}}'), {
+    kind: "stdio",
+    name: "demo",
+    command: "npx",
+    args: ["-y", "@scope/server-demo"],
+    env: { TOKEN: "abc" },
   });
 });
 
